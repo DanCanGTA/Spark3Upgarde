@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html>
+    <head>
+        <title>Spark 3.3.2 Upgrade Instructions</title>
+        <style>
+            body {font-family: Arial, sans-serif; line-height: 1.6; margin: 40px; }
+            h1 { color: #003366; border-bottom: 3px solid #003366; padding-bottom: 10px; } 
+            h2 { color: #005599; margin-top: 30px; }
+            .step {background-color: #f0f5ff; padding: 15px; margin: 15px 0; border-left: 4px solid #003366; } 
+            .code {background-color: #f4f4f4; padding: 10px; font-family: monospace; overflow-x: auto; border: 1px solid #ddd; }
+            .warning {background-color: #fff3cd; padding: 12px; border-left: 4px solid #ffc107; margin: 15px 0; }
+            .success {background-color: #d4edda; padding: 12px; border-left: 4px solid #28a745; margin: 15px 0; } 
+            table {width: 100%; border-collapse: collapse; margin: 20px 0; } 
+            th, td { border: 1px solid #ddd; padding: 12px; text-align: left; }
+            `           th {background-color: #f0f5ff; font-weight: bold; }
+        </style>
+    </head>
+    <body>
+        <h1>RBC Spark 3.3.2 Upgrade Instructions</h1>
+        <p><strong>Application:</strong> YL40</p>
+        <p><strong>Environment:</strong> Development/Production/DR</p>
+        <p><strong>Date:</strong> December 2025</p>
+        <h2>Overview</h2>
+        <p>This document provides step-by-step instructions to upgrade your Spark 2 application to Spark 3.3.2 on a RHEL-based application server running CDH 7.1.9.</p>
+        <div class="warning">
+            <strong> ! Important: </strong> Perform this upgrade during a scheduled maintenance window. Notify all users before beginning.
+        </div>
+        <h2>Prerequisites</h2>
+        <ul>
+            <li>Root or sudo access on the application server</li>
+            <li>Current installation: CDH 7.1.9 with Spark 2 (p1054.69605909) </li>
+            <li>CDP_EDL0_BaseConfFiles already installed</li>
+            <li>Backup of current configurations</li>
+        </ul>
+        <h2>Step 1: Backup Current Configuration</h2>
+        <div class="step">
+        <p>Create a backup of your hadoop configuration directory before making any changes.</p>
+        <pre><div class="code">
+        sudo su -
+        cp -rp /app/hadoop-config /app/hadoop-config.bk_spark3Upgrade_$(date +%Y%m%d_%H%M%S)
+        </div></pre>
+        </div>
+
+        <h2>Step 2: Remove Spark 2</h2>
+        <div class="step">
+            <p>Remove the old Spark 2 client packages to avoid conflicts with Spark 3.</p>
+            <pre><div class="code">
+                yum remove sparkClientFromCDH-7.1.9-1.cdh7.1.9.p1054.69605909.noarch 
+	    </div></pre>
+            <p><strong>Note:</strong> If you prefer to keep Spark 2 installed (for backward compatibility), skip this step and use the --not_remove_spark2 flag when running the upgrade script.</p>
+        </div>
+
+        <h2>Step 3: Install Spark 3 Packages</h2>
+        <div class="step">
+            <p>Update the yum cache and install Spark 3 client and configuration packages.</p>
+            <pre><div class="code">
+            yum clean all 
+	    yum makecache 
+	    yum install CDP_EDL0_Spark3ConfFiles
+            yum install spark3ClientFromCDH-7.1.9-1.cdh7.1.9.p1054.69605909.noarch
+            </div></pre>
+        </div>
+
+        <h2>Step 4: Apply Spark 3 Security Patches</h2>
+        <div class="step">
+            <p>Replace vulnerable jar files with patched versions from CH to address security vulnerabilities.</p>
+            <pre><div class="code">
+            cp /opt/cloudera/parcels/CDH/jars/avro-ipc-1.11.1.7.1.9.1054-4.jar /opt/cloudera/parcels/SPARK3/1ib/spark3/jars/avro-ipc-1.11.1.7.1.9.14-2.jar 
+	    cp /opt/cloudera/parcels/CDH/jars/spark-solr-3.9.0.7.1.9.1054-4-shaded.jar /opt/cloudera/parcels/SPARK3/lib/spark3/jars/spark-solr-3.9.3000.3.3.7190.9-1-shaded.jar
+            </div></pre>
+            <p><strong>Purpose:</strong> These patches address jQuery vulnerabilities in Spark 3 deployment on containers.</p>
+        </div>
+
+        <h2>Step 5: Configure Cluster Affinity</h2>
+        <div class="step">
+            <p>Run the cluster configuration script to set environment variables for your target cluster.</p>
+            <pre><div class="code">cd /app/hadoop-config
+source edle-cluster-caller.sh -e DEV -c deve-edl -o define
+            </div></pre>
+        <p><strong>Note:</strong> Replace DEV and deve-edl with your actual environment and cluster name (options: PROD, DR, DEV, SANDBOX).</p>
+        </div>
+
+        <h2>Step 6: Set Spark 3 Environment Before Running Jobs</h2>
+        <div class="step">
+            <p>Before submitting any Spark 3 jobs, source the Spark 3 environment configuration.</p>
+            <pre><div class="code">source /app/spark3_configs/spark3.env dev0 </div></pre>
+            <p><strong>Purpose:</strong> This sets environment variables to point to Spark 3 binaries and configurations instead of Spark 2.</p>
+        </div>
+
+        <h2>Step 7: Verify Spark 3 Installation</h2>
+        <div class="step">
+            <p>Test the Spark 3 installation with a sample shell session.</p>
+            <pre><div class="code"> /opt/cloudera/parcels/SPARK3/lib/spark3/bin/spark-shell \
+  --master local[*] \
+  --num-executors 5 \
+  --executor-memory 3G \
+  --driver-memory 10G \
+  --conf spark.executor.heartbeatInterval=1000000 \
+  --conf spark.network.timeout=10080808
+  --jars /opt/cloudera/parcels/CDH/lib/spark-atlas-connector/spark-atlas-connector-assembly-0.1.0.7.1.9.1054-4.jar
+            </div></pre>
+            <p>When the spark-shell starts, verify that it displays Spark 3.3.2 in the welcome message.</p> 
+        </div>
+
+        <h2>Step 8: Troubleshooting</h2>
+
+        <h3>Issue: hdfs command not found</h3>
+        <div class="step">
+            <p>If the hdfs command fails, manually create the symbolic link.</p>
+            <pre><div class="code">sudo su -
+cd /etc/alternatives
+In -sf /opt/cloudera/parcels/CDH/bin/hdfs hdfs
+        </div></pre>
+        </div>
+
+        <h3>Issue: Atlas listener errors</h3>
+        <div class="step">
+            <p>If Spark complains about missing Atlas listeners, remove them from the configuration.</p>
+            <pre><div class="code">sed -i '/spark.extralisteners=com.hortonworks.spark.atlas.SparkAtlasEventTracker/d' \
+/app/hadoop-config/dev0-edl/conf.cloudera.spark_on_yarn/spark-defaults.conf
+
+sed -i '/spark.sql.queryExecutionListeners=com.hortonworks.spark.atlas.SparkAtlasEventTracker/d' \
+/app/hadoop-config/dev0-edl/conf.cloudera.spark_on_yarn/spark-defaults.conf
+            </div></pre>
+        </div>
+
+        <h2>Post-Upgrade Validation</h2>
+        <ul>
+            <li>Run your application with updated Spark 3 code</li>
+            <li>Verify all data pipelines execute successfully</li>
+            <li>Check logs for deprecation warnings or compatibility issues</li>
+            <li>Validate that metadata is properly recorded in Atlas</li>
+        </ul>
+        <div class="success">
+            <strong> Upgrade Complete:</strong>Your application is now running on Spark 3.3.2 with enhanced security patches and modern features.
+        </div>
+    </body>
+</html>
